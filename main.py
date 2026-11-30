@@ -18,7 +18,15 @@ def decode(bits):
         bs.append(0)
         for j in range(0, 8):
             bs[-1] |= bits[i + j] << j
-    return str(bytearray(bs), encoding = "utf-8")
+    return bytearray(bs).decode("utf-8", errors = "replace")
+
+def collectBits(chipRate, spread):
+    bits = []
+    for i in range(0, len(spread), chipRate):
+        chip_group = spread[i:i + chipRate]
+        bit = mode(chip_group, keepdims = False).mode
+        bits.append(np.clip(bit, 0, 1))
+    return bits
 
 
 def modulate_dsss(chipRate, msg):
@@ -48,13 +56,35 @@ def demodulate_dsss(chipRate, signal):
     demodulated = np.bitwise_xor(signal, noise)
     demodulated_spread = mode(demodulated, axis = 0, keepdims = False).mode
 
-    bits = []
-    for i in range(0, n, chipRate):
-        chip_group = demodulated_spread[i:i + chipRate]
-        bit = mode(chip_group, keepdims = False).mode
-        bits.append(np.clip(bit, 0, 1))
+    return decode(collectBits(chipRate, demodulated_spread))
 
-    return decode(bits)
+
+def modulate_fhss(chipRate, msg):
+    bits = np.repeat(encode(msg), chipRate)
+
+    freqs = np.arange(1, 7)
+    ts = np.linspace(0, 1, len(bits), False)
+    sins = np.sin(2 * np.pi * freqs[:, np.newaxis] * ts)
+
+    random.seed(42)
+    freqIndexes = np.array([ random.randint(0, len(freqs) - 1) for _ in bits ])
+    sins[freqIndexes, np.arange(len(bits))] += bits
+    return sins
+
+def demodulate_fhss(chipRate, signal):
+    nfreq, n = signal.shape
+
+    freqs = np.arange(1, 7)
+    ts = np.linspace(0, 1, n, False)
+    sins = np.sin(2 * np.pi * freqs[:, np.newaxis] * ts)
+
+    signal = np.round(signal - sins).astype(int)
+
+    random.seed(42)
+    freqIndexes = np.array([ random.randint(0, len(freqs) - 1) for _ in range(n) ])
+    demodulated_spread = signal[freqIndexes, np.arange(n)]
+
+    return decode(collectBits(chipRate, demodulated_spread))
 
 
 
@@ -76,8 +106,8 @@ def visualize_signal(signal):
 
 
 def main():
-    signal = modulate_dsss(2, "AMONG US SUS")
-    text = demodulate_dsss(2, signal)
+    signal = modulate_fhss(2, "AMONG US SUS")
+    text = demodulate_fhss(2, signal)
     print(text)
 
     visualize_signal(signal)
