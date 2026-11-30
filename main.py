@@ -4,10 +4,11 @@ import math
 import random
 import time
 from scipy.stats import mode
+import difflib
 
 def encode(msg):
     bits = []
-    for byte in msg.encode("utf-8"):
+    for byte in msg.encode("ascii"):
         for i in range(8):
             bits.append(0 if (byte & (1 << i) == 0) else 1)
     return bits
@@ -18,7 +19,7 @@ def decode(bits):
         bs.append(0)
         for j in range(0, 8):
             bs[-1] |= bits[i + j] << j
-    return bytearray(bs).decode("utf-8", errors = "replace")
+    return bytearray(bs).decode("ascii", errors = "replace")
 
 def collectBits(chipRate, spread):
     bits = []
@@ -56,7 +57,7 @@ def demodulate_dsss(chipRate, signal):
     demodulated = np.bitwise_xor(signal, noise)
     demodulated_spread = mode(demodulated, axis = 0, keepdims = False).mode
 
-    return decode(collectBits(chipRate, demodulated_spread))
+    return collectBits(chipRate, demodulated_spread)
 
 
 def modulate_fhss(chipRate, msg):
@@ -84,7 +85,7 @@ def demodulate_fhss(chipRate, signal):
     freqIndexes = np.array([ random.randint(0, len(freqs) - 1) for _ in range(n) ])
     demodulated_spread = signal[freqIndexes, np.arange(n)]
 
-    return decode(collectBits(chipRate, demodulated_spread))
+    return collectBits(chipRate, demodulated_spread)
 
 
 
@@ -120,7 +121,7 @@ def demodulate_thss(chipRate, signal):
         bit = mode(signal[:, i * chipRate + chipIndexes[i]], keepdims = False).mode
         bits.append(np.clip(bit, 0, 1))
 
-    return decode(bits)
+    return bits
 
 
 def visualize_signal(signal):
@@ -139,14 +140,51 @@ def visualize_signal(signal):
     plt.show()
 
 
+def restoration_ratio(a, b):
+    m, n = len(a), len(b)
+    dp = list(range(n + 1))
+
+    for i in range(1, m + 1):
+        prev = dp[0]
+        dp[0] = i
+
+        for j in range(1, n + 1):
+            prev, dp[j] = dp[j], min(dp[j] + 1, dp[j - 1] + 1, prev + (a[i - 1] != b[j - 1]))
+
+    return 1 - dp[n] / max(m, n)
+
 def main():
-    signal = modulate_dsss(2, "AMONG US SUS HELLO EVERYNYAN")
-    text = demodulate_thss(2, signal)
-    print(text)
+    noises = np.linspace(0.1, 1.0, 100)
 
-    visualize_signal(signal)
+    methods = [
+        ("DSSS", modulate_dsss, demodulate_dsss),
+        ("FHSS", modulate_fhss, demodulate_fhss),
+        ("THSS", modulate_thss, demodulate_thss),
+    ]
 
+    text = "AMONG US SUS HELLO EVERYNYAN"
+    for (name, modulate, demodulate) in methods:
+        print("===========================")
+        print(name)
+        print(text)
+        print("===========================")
+        for n in noises:
+            signal = modulate(2, text)
+            signal += np.random.normal(0, n, signal.shape)
+            restored = demodulate(2, signal)
 
-    print("Hello, World!")
+            unchangedRatio = restoration_ratio(encode(text), restored)
+
+            restored = decode(restored)
+
+            unchangedRatioAscii = restoration_ratio(text, restored)
+
+            restored = restored.replace("\n", " ")
+            restored = restored.replace("\r", " ")
+            restored = restored.replace("\v", " ")
+            restored = restored.replace("\f", " ")
+            restored = restored.replace("\x1b", " ")
+
+            print(f"{n:>8.2f} {unchangedRatio*100:>6.2f}% {unchangedRatioAscii*100:>6.2f}% | {restored}")
 
 main()
