@@ -88,6 +88,40 @@ def demodulate_fhss(chipRate, signal):
 
 
 
+def modulate_thss(chipRate, msg):
+    bits = np.array(encode(msg))
+
+    freqs = np.arange(1, 7)
+    ts = np.linspace(0, 1, len(bits) * chipRate, False)
+    sins = np.sin(2 * np.pi * freqs[:, np.newaxis] * ts)
+
+    random.seed(42)
+    chipIndexes = np.array([ random.randint(0, chipRate - 1) for _ in bits ])
+
+    for i in range(len(bits)):
+        sins[:, i * chipRate + chipIndexes[i]] += bits[i]
+
+    return sins
+
+def demodulate_thss(chipRate, signal):
+    nfreq, n = signal.shape
+
+    freqs = np.arange(1, 7)
+    ts = np.linspace(0, 1, n, False)
+    sins = np.sin(2 * np.pi * freqs[:, np.newaxis] * ts)
+
+    signal = np.round(signal - sins).astype(int)
+
+    random.seed(42)
+    chipIndexes = np.array([ random.randint(0, chipRate - 1) for _ in range(n // chipRate) ])
+
+    bits = []
+    for i in range(n // chipRate):
+        bit = mode(signal[:, i * chipRate + chipIndexes[i]], keepdims = False).mode
+        bits.append(np.clip(bit, 0, 1))
+
+    return decode(bits)
+
 
 def visualize_signal(signal):
     freqCount, _ = signal.shape
@@ -106,8 +140,8 @@ def visualize_signal(signal):
 
 
 def main():
-    signal = modulate_fhss(2, "AMONG US SUS")
-    text = demodulate_fhss(2, signal)
+    signal = modulate_dsss(2, "AMONG US SUS HELLO EVERYNYAN")
+    text = demodulate_thss(2, signal)
     print(text)
 
     visualize_signal(signal)
